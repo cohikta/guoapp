@@ -44,16 +44,31 @@ VideoOutput::VideoOutput(int64_t handle,
         surface_manager_ = std::make_unique<D3D11SurfaceManager>(
             static_cast<int32_t>(width_.value_or(1)),
             static_cast<int32_t>(height_.value_or(1)));
+        mpv_set_option_string(handle_, "gpu-api", "d3d11");
+        mpv_set_option_string(handle_, "gpu-context", "d3d11");
         mpv_d3d11_init_params d3d11_init_params{
             surface_manager_->device(),
         };
-        mpv_render_param params[] = {
+        int err = 0;
+        mpv_render_param gpu_next_params[] = {
             {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_D3D11},
             {MPV_RENDER_PARAM_D3D11_INIT_PARAMS, &d3d11_init_params},
+            {MPV_RENDER_PARAM_RENDERER, (void*)MPV_RENDER_RENDERER_GPU_NEXT},
             {MPV_RENDER_PARAM_INVALID, nullptr},
         };
-        // Create render context.
-        auto err = mpv_render_context_create(&render_context_, handle_, params);
+        err = mpv_render_context_create(&render_context_, handle_,
+                                        gpu_next_params);
+        if (err < 0) {
+          std::cout
+              << "media_kit: VideoOutput: gpu-next/D3D11 renderer unavailable: "
+              << mpv_error_string(err)
+              << ", retrying with mpv's default renderer chain." << std::endl;
+          render_context_ = nullptr;
+          err = mpv_render_context_create(&render_context_, handle_, params);
+        } else {
+          std::cout << "media_kit: VideoOutput: Using gpu-next/D3D11 renderer."
+                    << std::endl;
+        }
         if (err == 0) {
           mpv_render_context_set_update_callback(
               render_context_,
